@@ -19,7 +19,8 @@ def compare(original: dict, amendment: dict) -> dict:
         after=after,
         changes=entries,
         first_changed_stage=entries[0]["stage"] if entries else None,
-        decisions_differ=before["decision"] != after["decision"],
+        decisions_differ=(before["decision"], before["reason"])
+        != (after["decision"], after["reason"]),
         action=business_action(before, after),
     )
 

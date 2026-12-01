@@ -53,22 +53,44 @@ def inputs():
 def test_warehouse_split_reconciles_reference_document(inputs):
     data = execute(inputs)
     assert value_at(data, "train_rows.0.id") == "S1"
-    assert value_at(data, "eval_rows.0.id") == "S2"
+    # 批次 P-7 横跨分界日，整批留在训练侧，验证侧只剩 P-9。
+    assert value_at(data, "train_rows.1.id") == "S2"
+    assert value_at(data, "eval_rows.0.id") == "S3"
     assert value_at(data, "embargo_rows") == []
     recorded = inspect(inputs)
     assert recorded["data"] == data
     assert recorded["observations"]
+    assert recorded["observations"]["training_validation_lot_intersection"] == []
 
 
-def test_label_interval_touching_split_is_held_out(inputs):
+def test_crossing_lot_is_kept_whole_in_training(inputs):
     change = {"split_day": 9}
     inputs.update(change)
     data = execute(inputs)
-    assert value_at(data, "train_rows") == []
-    assert value_at(data, "embargo_rows") == ["S1"]
+    assert [row["id"] for row in value_at(data, "train_rows")] == ["S1", "S2"]
+    assert value_at(data, "embargo_rows") == []
+    assert {row["lot"] for row in value_at(data, "eval_rows")}.isdisjoint({"P-7"})
     reviewed = inspect(inputs)
-    assert reviewed["data"] == data
-    assert reviewed["outputs"] == sorted(data)
+    assert reviewed["observations"]["training_validation_lot_intersection"] == []
+
+
+def test_label_window_of_non_crossing_lot_still_held_out(inputs):
+    inputs["labeled"] = [
+        {
+            "available_units": 4,
+            "center": "North",
+            "day": 8,
+            "id": "S4",
+            "lot": "P-9",
+            "stock_seen_day": 8,
+            "label": 1,
+            "label_day": 10,
+        }
+    ]
+    data = execute(inputs)
+    assert value_at(data, "train_rows") == []
+    assert value_at(data, "eval_rows") == []
+    assert value_at(data, "embargo_rows") == ["S4"]
 
 
 def test_exact_split_belongs_to_holdout(inputs):

@@ -40,12 +40,18 @@ def test_regular_case_yields_the_expected_business_decision(client):
     result = response.json()
     assert result["completed"] is True
     assert result["stage_count"] == 5
+    # 批次 P-7 横跨分界日，整批留在训练侧，于是 East 在留出集中缺样；
+    # 验证侧只剩 North 仓的负例。两个参评仓都没有成熟正例，暂缓签发。
     for field, expected in {
-        "decision": "sign-snapshot",
-        "handoff.training_count": 1,
-        "handoff.validation_count": 2,
+        "decision": "hold-snapshot",
+        "reason": "validation-center-without-matured-positive",
+        "handoff.training_count": 2,
+        "handoff.validation_count": 1,
+        "handoff.leaked_lots": [],
+        "handoff.validation_centers_without_positive": ["East", "North"],
     }.items():
         assert value_at(result["result"], field) == expected
+    assert value_at(result["result"], "handoff.checksum") is None
 
 
 def test_exception_example_is_a_valid_document_with_a_distinct_decision(
@@ -56,7 +62,65 @@ def test_exception_example_is_a_valid_document_with_a_distinct_decision(
     assert response.status_code == 200
     reply = response.json()
     assert reply["completed"] is True
-    assert reply["result"]["decision"] != baseline["decision"]
+    assert (reply["result"]["decision"], reply["result"]["reason"]) != (
+        baseline["decision"],
+        baseline["reason"],
+    )
+    assert reply["result"]["reason"] == "partition-empty"
+
+
+CROSSING_TWO_CENTER_CASE = {
+    "watermark": 30,
+    "window": 4,
+    "split_day": 12,
+    "exposures": [
+        {"id": "E1", "lot": "P-7", "day": 5, "center": "East"},
+        {"id": "E2", "lot": "P-7", "day": 13, "center": "East"},
+        {"id": "N1", "lot": "P-8", "day": 4, "center": "North"},
+        {"id": "N2", "lot": "P-9", "day": 16, "center": "North"},
+        {"id": "E3", "lot": "P-11", "day": 17, "center": "East"},
+    ],
+    "snapshots": [
+        {"lot": "P-7", "effective": 4, "known": 4, "units": 20},
+        {"lot": "P-7", "effective": 12, "known": 12, "units": 2},
+        {"lot": "P-8", "effective": 3, "known": 3, "units": 5},
+        {"lot": "P-9", "effective": 15, "known": 15, "units": 3},
+        {"lot": "P-11", "effective": 16, "known": 16, "units": 8},
+    ],
+    "pickups": [
+        {"exposure": "E1", "day": 9},
+        {"exposure": "N2", "day": 20},
+        {"exposure": "E3", "day": 21},
+    ],
+}
+
+
+def test_crossing_lot_two_center_document_signs_without_leakage(client):
+    response = client.post("/api/run", json=CROSSING_TWO_CENTER_CASE)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["completed"] is True
+    decision = result["result"]
+    assert decision["decision"] == "sign-snapshot"
+    assert decision["reason"] == "train-and-validation-present"
+    assert decision["handoff"]["checksum"] is not None
+    training = {row["id"]: row for row in decision["handoff"]["training"]}
+    validation = {row["id"]: row for row in decision["handoff"]["validation"]}
+    # 跨界批次 P-7 的两次曝光整批留在训练侧，留出集不含 P-7。
+    assert {"E1", "E2"} <= training.keys()
+    assert {row["lot"] for row in validation.values()}.isdisjoint({"P-7"})
+    assert decision["handoff"]["leaked_lots"] == []
+    # 两个参评仓在留出集里都有成熟正例。
+    assert {row["center"] for row in validation.values() if row["label"] == 1} == {
+        "East",
+        "North",
+    }
+    assert decision["handoff"]["validation_centers_without_positive"] == []
+    confirm = client.post(
+        "/api/verify",
+        json={"receipt": result, "source": CROSSING_TWO_CENTER_CASE},
+    )
+    assert confirm.json()["valid"] is True
 
 
 def test_an_incomplete_case_returns_machine_readable_field_error(client, case):
@@ -117,6 +181,35 @@ def test_decision_is_deterministic_under_key_reordering(case):
     assert first["source_sha256"] == digest(initial)
     assert first["result"] == second["result"]
     assert list(STAGES) == [record["stage"] for record in first["stages"]]
+
+
+def test_sample_ownership_and_slice_checksum_survive_list_reordering(case):
+    def permuted(document):
+        copy = deepcopy(document)
+        for key in ("exposures", "snapshots", "pickups"):
+            copy[key] = list(reversed(copy[key]))
+        return dict(reversed(list(copy.items())))
+
+    first = run(case)
+    second = run(permuted(case))
+    for stage in ("warehouse_split", "donation_samples"):
+        assert (
+            next(s for s in first["stages"] if s["stage"] == stage)["output_sha256"]
+            == next(s for s in second["stages"] if s["stage"] == stage)[
+                "output_sha256"
+            ]
+        )
+    assert first["result"] == second["result"]
+    assert (
+        first["result"]["handoff"]["checksum"]
+        == second["result"]["handoff"]["checksum"]
+    )
+    assert [r["id"] for r in first["result"]["handoff"]["training"]] == [
+        r["id"] for r in second["result"]["handoff"]["training"]
+    ]
+    assert [r["id"] for r in first["result"]["handoff"]["validation"]] == [
+        r["id"] for r in second["result"]["handoff"]["validation"]
+    ]
 
 
 def test_mutated_stage_result_is_identified_when_rechecking(case):

@@ -26,9 +26,9 @@ DOCUMENT = {
             "center": "East",
             "day": 13,
             "id": "S2",
-            "label": 0,
-            "label_day": None,
-            "lot": "P-7",
+            "label": 1,
+            "label_day": 16,
+            "lot": "P-10",
             "stock_seen_day": 8,
         },
         {
@@ -36,8 +36,8 @@ DOCUMENT = {
             "center": "North",
             "day": 16,
             "id": "S3",
-            "label": 0,
-            "label_day": None,
+            "label": 1,
+            "label_day": 19,
             "lot": "P-9",
             "stock_seen_day": 16,
         },
@@ -61,6 +61,27 @@ def test_donation_samples_reconciles_reference_document(inputs):
     recorded = inspect(inputs)
     assert recorded["data"] == data
     assert recorded["observations"]
+    assert recorded["observations"]["training_validation_lot_intersection"] == []
+
+
+def test_lot_shared_across_partitions_blocks_signing(inputs):
+    inputs["eval_rows"][1]["lot"] = "P-7"
+    data = execute(inputs)
+    assert value_at(data, "decision") == "hold-snapshot"
+    assert value_at(data, "reason") == "lot-overlap-between-partitions"
+    assert value_at(data, "handoff.checksum") is None
+    assert value_at(data, "handoff.leaked_lots") == ["P-7"]
+    reviewed = inspect(inputs)
+    assert reviewed["observations"]["training_validation_lot_intersection"] == ["P-7"]
+
+
+def test_validation_center_without_matured_positive_holds_signing(inputs):
+    inputs["eval_rows"][1].update(label=0, label_day=None)
+    data = execute(inputs)
+    assert value_at(data, "decision") == "hold-snapshot"
+    assert value_at(data, "reason") == "validation-center-without-matured-positive"
+    assert value_at(data, "handoff.checksum") is None
+    assert value_at(data, "handoff.validation_centers_without_positive") == ["North"]
 
 
 def test_empty_evaluation_cannot_release_snapshot(inputs):

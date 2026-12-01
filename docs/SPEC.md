@@ -34,15 +34,15 @@
 
 ### warehouse_split
 
-按日期切分，同时隔离训练尾部与验证期重叠的标签观察窗。
+按日期切分，同时隔离训练尾部与验证期重叠的标签观察窗。归属以捐赠批次为单位：同一批次不能同时出现在训练与验证；批次内样本横跨分界日时整批留给训练，以保住稀少的领取正例。
 
 输入字段 `labeled`、`split_day`、`window`。
   
-对账字段 `train_rows.0.id`、`eval_rows.0.id`、`embargo_rows`。
+对账字段 `train_rows.0.id`、`eval_rows.0.id`、`embargo_rows`、`training_validation_lot_intersection`。
 
 ### donation_samples
 
-训练与验证均具备样本时签发，并附隔离原因和可追溯摘要。
+训练与验证均具备样本、两分片无共享捐赠批次、且每个参评仓（切片中出现过的全部配餐中心）在留出集中至少有一个成熟正例时签发，并附隔离原因和可追溯摘要。任一条件不满足则暂缓签发（`hold-snapshot`），并在 `reason`、`handoff.leaked_lots`、`handoff.validation_centers_without_positive` 中保留原因。
 
 输入字段 `train_rows`、`eval_rows`、`embargo_rows`、`missing_snapshot`、`unmatured`。
   

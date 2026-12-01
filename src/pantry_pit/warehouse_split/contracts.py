@@ -14,7 +14,7 @@ from pydantic import (
 from typing_extensions import TypedDict
 
 
-POLICY = "按日期切分，同时隔离训练尾部与验证期重叠的标签观察窗。"
+POLICY = "按日期切分且按捐赠批次整体归属：同一批次不同时进训练与验证，横跨分界日的批次整批留给训练；训练尾部与验证期重叠的标签观察窗仍隔离。"
 STAGE = "warehouse_split"
 
 

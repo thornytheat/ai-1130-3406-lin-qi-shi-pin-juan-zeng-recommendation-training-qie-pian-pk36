@@ -15,7 +15,7 @@ from pydantic import (
 from typing_extensions import TypedDict
 
 
-POLICY = "训练与验证均具备样本时签发，并附隔离原因和可追溯摘要。"
+POLICY = "训练与验证均具备样本、两分片无共享捐赠批次、且每个参评仓在留出集有成熟正例时签发，并附隔离原因和可追溯摘要。"
 STAGE = "donation_samples"
 
 
@@ -25,7 +25,7 @@ class TrainRowsValueItem(TypedDict):
     day: StrictInt
     id: StrictStr
     label: StrictInt
-    label_day: StrictInt
+    label_day: StrictInt | None
     lot: StrictStr
     stock_seen_day: StrictInt
 
@@ -36,7 +36,7 @@ class EvalRowsValueItem(TypedDict):
     day: StrictInt
     id: StrictStr
     label: StrictInt
-    label_day: JsonValue
+    label_day: StrictInt | None
     lot: StrictStr
     stock_seen_day: StrictInt
 
